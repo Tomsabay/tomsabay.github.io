@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Preventing CUDA-Before-Fork Crashes and Metric-Space Standardizer Drift in Multi-Worker PyTorch Microscopy Pipelines — Shaofeng Zhao</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Engineering Notes</a>
+        <nav class="nav-links">
+          <a href="/">All Posts</a>
+          <a href="https://github.com/Tomsabay">GitHub</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div><span class="tag">PyTorch</span><span class="tag">CUDA</span><span class="tag">Bioimaging</span><span class="tag">Metric Alignment</span></div>
+      <h1>Preventing CUDA-Before-Fork Crashes and Metric-Space Standardizer Drift in Multi-Worker PyTorch Microscopy Pipelines</h1>
+      <div class="meta">By Shaofeng Zhao · 2026-12-20 · Verified on NVIDIA RTX 4060 (CUDA AMP fp16) &amp; macOS CPU</div>
+
+      <p>
+        When building dual-objective fluorescence microscopy models—pipelines that predict both pixel-level organelle images (such as BODIPY lipid droplets and MitoTracker filaments) and downstream morphological embeddings/CellProfiler features—three subtle production bugs routinely destroy either runtime stability or leaderboard accuracy:
+      </p>
+      <ol>
+        <li><strong>Silent Linux CUDA-before-<code>fork()</code> deadlocks</strong> that pass macOS and Windows smoke tests (which default to <code>spawn</code>) and explode only when deployed to Linux GPU runners.</li>
+        <li><strong>Raw-space feature regression drift</strong>, where 3 heavy-tailed intensity columns dominate L2 loss while the evaluation scorer measures cosine similarity after skewed log-transform and MAD standardization.</li>
+        <li><strong>Uncentered embedding blending</strong>, where averaging predicted DINOv2 embeddings directly lets high-norm noisy vectors drown out calibrated residual directions under centered cosine similarity.</li>
+      </ol>
+      <p>
+        This post walks through each failure mode with the exact code and mathematical fixes I implemented in a 7-channel Condition-FiLM ResUNet + multi-output Ridge dual pipeline.
+      </p>
+
+      <h2>1. The <code>torch.load(map_location="cuda")</code> Fork Trap</h2>
+      <p>
+        CPU-heavy morphological feature extractors (measuring ~23 organelle and texture features per cell crop) take roughly 250 ms per cell on a single core, so production inference wraps them in a multiprocessing pool (<code>FeatureExtractorPool</code>). On Linux, Python's default multiprocessing start method is <code>fork</code>.
+      </p>
+      <p>
+        Here is the innocent-looking inference setup that passes 100% of unit tests on macOS and Windows—and crashes immediately on Linux CUDA runners with <code>RuntimeError: Cannot re-initialize CUDA in forked subprocess</code>:
+      </p>
+<pre><code># BUGGY: triggers CUDA context init in parent BEFORE fork()!
+ckpt = torch.load(
+    os.path.join(model_dir, "model.pt"),
+    map_location="cuda",  # &lt;-- initializes CUDA driver context!
+    weights_only=False,
+)
+with FeatureExtractorPool(feature_models_dir) as feature_extractor:
+    model = build_model().to("cuda")
+    model.load_state_dict(ckpt["state_dict"])</code></pre>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 700 175" width="100%" style="max-width:680px" xmlns="http://www.w3.org/2000/svg">
+          <rect x="10" y="15" width="205" height="62" rx="8" fill="#eef4fa" stroke="#0f4c81" stroke-width="1.5"/>
+          <text x="112" y="42" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" font-weight="700" fill="#0f4c81">1. Pure CPU Precompute</text>
+          <text x="112" y="61" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">Ridge heads + torch.load("cpu")</text>
+
+          <line x1="215" y1="46" x2="255" y2="46" stroke="#0f4c81" stroke-width="1.8"/>
+          <polygon points="255,46 247,41 247,51" fill="#0f4c81"/>
+
+          <rect x="255" y="15" width="195" height="62" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+          <text x="352" y="42" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" font-weight="700" fill="#047857">2. Fork CPU Worker Pool</text>
+          <text x="352" y="61" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">FeatureExtractorPool() (0 CUDA)</text>
+
+          <line x1="450" y1="46" x2="490" y2="46" stroke="#047857" stroke-width="1.8"/>
+          <polygon points="490,46 482,41 482,51" fill="#047857"/>
+
+          <rect x="490" y="15" width="200" height="62" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+          <text x="590" y="42" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" font-weight="700" fill="#b45309">3. Init CUDA Inside Context</text>
+          <text x="590" y="61" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">model.to("cuda") + DinoEmbedder</text>
+
+          <rect x="10" y="102" width="680" height="58" rx="8" fill="#f9fafb" stroke="#d1d5db" stroke-width="1"/>
+          <text x="350" y="126" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#111827">Invariant: Zero CUDA API calls occur in the parent process prior to os.fork().</text>
+          <text x="350" y="146" text-anchor="middle" font-family="sans-serif" font-size="11.5" fill="#4b5563">Checkpoints are serialized with CPU tensors and loaded via map_location="cpu"; _get_device() is deferred until inside the pool.</text>
+        </svg>
+        <figcaption>Figure 1: Fork-safe lifecycle ordering separating CPU checkpoint deserialization from GPU model allocation.</figcaption>
+      </figure>
+
+      <p>
+        Notice that even calling <code>torch.cuda.is_available()</code> at module import time is fine only on newer PyTorch builds, whereas deserializing a CUDA-saved tensor without <code>map_location="cpu"</code> immediately creates a CUDA context. The clean fix requires two halves—one in <code>train()</code> and one in <code>infer()</code>:
+      </p>
+<pre><code># In train(): always strip CUDA storage metadata before saving
+cpu_state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+torch.save({"state_dict": cpu_state, "input_scales": input_scales, ...}, ckpt_path)
+
+# In infer(): strictly CPU before entering FeatureExtractorPool()
+ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+with FeatureExtractorPool(feature_models_dir) as feature_extractor:
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = ConditionFiLMResUNet(...).to(device)
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+    embedder = DinoEmbedder(dino_dir, device)</code></pre>
+
+      <h2>2. Why Raw-Space Feature Regression Fails Under Robust Cosine Scoring</h2>
+      <p>
+        A pure pixel-prediction U-Net tends to produce slightly smoother textures than raw fluorescence microscopy. Running a morphological feature extractor over slightly blurred predictions systematically biases granularity and puncta-count features. Pairing the U-Net with a fast closed-form multi-output Ridge regressor from released input embeddings (Hoechst + Phalloidin/WGA DINOv2 vectors plus condition one-hot) fixes that blur bias in ~2 seconds of float64 linear algebra.
+      </p>
+      <p>
+        However, inspecting how the morphological feature leaderboard is actually scored reveals a huge trap:
+      </p>
+      <ol>
+        <li>Any non-negative feature column with sample skewness &gt; 1.0 is transformed by <code>log(x + offset)</code>, where <code>offset = max(quantile(x[x &gt; 0], 0.01), 1e-6)</code>.</li>
+        <li>Every column is standardized using robust statistics: <code>z = clip((logged - median) / (1.4826 * MAD), -8, 8)</code>, falling back to IQR / 1.349 and then standard deviation when MAD is zero.</li>
+        <li>The per-cell score is <strong>cosine similarity in this standardized z-space</strong>.</li>
+      </ol>
+      <p>
+        If you fit Ridge regression directly on raw feature counts <code>Y</code>, the squared error loss allocates 95%+ of its model capacity to two or three unnormalized heavy-tailed area/intensity columns. Worse, blending raw <code>img_feats</code> and <code>direct_feats</code> linearly produces arithmetic means on log-normal columns instead of geometric means in z-space.
+      </p>
+      <p>
+        The exact fix is an <strong>invertible mirror of the scorer's <code>Standardizer</code></strong> so both Ridge training and inference-time ensembling happen directly in standardized z-space:
+      </p>
+<pre><code>class InvertibleFeatureStandardizer:
+    def __init__(self, offsets, medians, scales):
+        self.offsets = offsets.astype(np.float64)   # &lt; 0 means linear column
+        self.medians = medians.astype(np.float64)
+        self.scales = scales.astype(np.float64)
+
+    def transform(self, features: np.ndarray) -&gt; np.ndarray:
+        arr = np.where(np.isfinite(features), features, np.nan).astype(np.float64)
+        logged = np.empty_like(arr)
+        for j, off in enumerate(self.offsets):
+            logged[:, j] = arr[:, j] if off &lt; 0 else np.log(arr[:, j] + off)
+        z = (logged - self.medians[None, :]) / self.scales[None, :]
+        return np.nan_to_num(np.clip(z, -8.0, 8.0), nan=0.0)
+
+    def inverse_transform(self, z: np.ndarray) -&gt; np.ndarray:
+        zc = np.clip(np.nan_to_num(z.astype(np.float64), nan=0.0), -8.0, 8.0)
+        logged = zc * self.scales[None, :] + self.medians[None, :]
+        out = np.empty_like(logged)
+        for j, off in enumerate(self.offsets):
+            out[:, j] = logged[:, j] if off &lt; 0 else np.exp(np.clip(logged[:, j], -25.0, 25.0)) - off
+        return out</code></pre>
+      <p>
+        At inference time, we map the image-extracted features into z-space, blend <code>z_blend = w * z_direct + (1 - w) * z_img</code>, invert back to raw feature units, and enforce non-negativity on every column except signed granularity metrics. Every single one of the 23 features now carries identical unit-scale gradient weight under cosine evaluation.
+      </p>
+
+      <h2>3. Centered-Cosine Residual Direction Blending for DINOv2 Embeddings</h2>
+      <p>
+        A parallel subtle trap shows up on DINOv2 image embeddings. Raw DINOv2 vectors for microscopy crops share a massive common mean vector <code>mu</code>, so raw cosine similarity between any two random cells is already ~0.85+. To make the metric discriminative, the scorer evaluates <strong>centered cosine similarity</strong>:
+      </p>
+<pre><code>score = dot(pred - mu_ref, real - mu_ref) / (||pred - mu_ref|| * ||real - mu_ref||)</code></pre>
+      <p>
+        When you fit a Ridge predictor on centered residuals <code>Y - mu_train</code>, L2 regularization shrinks its residual norm <code>||res_dir||</code> relative to the unregularized DINOv2 residual <code>||res_img||</code> extracted from the U-Net crop. If you blend <code>0.55 * direct + 0.45 * img</code> naively without normalizing residual norms, the higher-norm image residual dominates the direction even when the Ridge weight is larger!
+      </p>
+      <p>
+        Unit-normalizing both centered residuals before blending ensures the blend weight <code>w_e</code> controls the exact angular interpolation on the centered unit hypersphere:
+      </p>
+<pre><code>def _unit_rows(v: np.ndarray) -&gt; np.ndarray:
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-8)
+
+res_img = img_emb - mu_embs_arr
+res_dir = direct_res_embs[g_idx]
+u_blend = _unit_rows(w_e * _unit_rows(res_dir) + (1.0 - w_e) * _unit_rows(res_img))
+scale_ref = np.maximum(np.linalg.norm(res_img, axis=-1, keepdims=True), 1e-3)
+emb_out = (mu_embs_arr + u_blend * scale_ref).astype(np.float32)</code></pre>
+
+      <h2>4. 7-Channel Input Conditioning &amp; Pixel Loss Summary</h2>
+      <p>
+        On the pixel branch, feeding raw masks alone forces convolutional layers to burn depth estimating distance from the nuclear envelope and plasma membrane (where lipid droplets and perinuclear mitochondria preferentially cluster). Appending signed Euclidean distance transforms (<code>distance_transform_edt</code> clipped to <code>[-2, 2]</code>) for both <code>cell_mask</code> and <code>nucleus_mask</code> gives the very first 3×3 convolution explicit radial geometry:
+      </p>
+      <table>
+        <thead>
+          <tr><th>Component</th><th>Design Choice</th><th>Why It Matters</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Input Tensor</td><td>7 channels: 3 log1p p95-scaled stains + 2 binary masks + 2 signed EDT SDFs</td><td>Direct spatial awareness of nuclear membrane &amp; cell boundary</td></tr>
+          <tr><td>Conditioning</td><td>Per-block FiLM (<code>gamma</code>, <code>beta</code>) + SE channel gating</td><td>Modulates metabolic stress states without multiplying decoder heads</td></tr>
+          <tr><td>Masked Loss</td><td><code>0.35 MAE + 0.35 RMSE + 0.30 (1 - cos) + 0.06 GradL1</code> over <code>cell_mask &amp; visible</code></td><td>Directly mirrors the composite pixel leaderboard + preserves puncta edges</td></tr>
+          <tr><td>Test-Time Equivariance</td><td>4× / 8× D4 dihedral TTA (rotations + flips)</td><td>Exploits exact rotational invariance of fluorescence cell crops</td></tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <strong>Verification Trace (NVIDIA RTX 4060, CUDA AMP fp16):</strong> Full <code>train()</code> + fork-safe <code>infer()</code> self-test including skewed log-normal positive features, signed granularity columns, centered-cosine DINOv2 blending, and <code>uint16</code> crop serialization passed end-to-end with zero NaNs/Infs and zero CUDA-before-fork initialization.
+      </div>
+    </main>
+
+    <footer>
+      Written by <a href="/">Shaofeng Zhao</a> (<a href="https://github.com/Tomsabay">@Tomsabay</a>) · Contact: <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>

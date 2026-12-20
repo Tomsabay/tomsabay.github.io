@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Designing a Zero-Custody Rust ZIP-321 &amp; ZIP-316 Pre-Signing Policy Firewall for Autonomous AI Agents — Shaofeng Zhao</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Engineering Notes</a>
+        <nav class="nav-links">
+          <a href="/">All Posts</a>
+          <a href="https://github.com/Tomsabay">GitHub</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div><span class="tag">Rust</span><span class="tag">Cryptography</span><span class="tag">Zcash / ZIP-321</span><span class="tag">AI Agent Security</span></div>
+      <h1>Designing a Zero-Custody Rust ZIP-321 &amp; ZIP-316 Pre-Signing Policy Firewall for Autonomous AI Agents</h1>
+      <div class="meta">By Shaofeng Zhao · 2026-12-20 · Live Repo: <a href="https://github.com/Tomsabay/zcash-zip321-guard">github.com/Tomsabay/zcash-zip321-guard</a></div>
+
+      <p>
+        Autonomous coding agents, MCP tools, and automated treasury scripts increasingly parse payment request URIs directly from untrusted sources—invoices, web pages, and API responses. In the Zcash ecosystem, payment requests follow <strong>ZIP-321</strong> (<code>zcash:&lt;address&gt;?amount=...&amp;memo=...</code>) and modern destinations use <strong>ZIP-316 Unified Addresses (UAs)</strong> that bundle multiple protocol receivers inside a single Bech32m + F4Jumble encoding.
+      </p>
+      <p>
+        In practice, naive agent integrations validate payment URIs with a quick regex (<code>^zcash:u1[a-z0-9]+</code>). That shortcut introduces four severe failure modes that silently leak privacy or drain funds. Here is how to eliminate them with a zero-custody pre-signing policy firewall backed directly by <code>librustzcash</code>.
+      </p>
+
+      <h2>1. Why Regex Checks Break on ZIP-316 Unified Addresses</h2>
+      <p>
+        A Zcash Unified Address starting with <code>u1</code> is not guaranteed to contain a shielded Orchard or Sapling receiver. Under ZIP-316, a valid Unified Address is a container of TLV-encoded receivers tagged by typecode:
+      </p>
+      <table>
+        <thead>
+          <tr><th>Receiver Typecode</th><th>Pool</th><th>Privacy Property</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>0x03</code></td><td>Orchard</td><td>Shielded (preferred default)</td></tr>
+          <tr><td><code>0x02</code></td><td>Sapling</td><td>Shielded (legacy pool)</td></tr>
+          <tr><td><code>0x01</code></td><td>P2SH</td><td>Transparent (public on-chain)</td></tr>
+          <tr><td><code>0x00</code></td><td>P2PKH</td><td>Transparent (public on-chain)</td></tr>
+        </tbody>
+      </table>
+      <p>
+        Because the receiver list is scrambled with <strong>F4Jumble</strong> before Bech32m encoding, no regular expression can inspect whether a <code>u1...</code> string contains an Orchard receiver, a transparent-only receiver, or a corrupted checksum. Furthermore, ZIP-321 supports multi-payment URIs (<code>address.1=...&amp;amount.1=...</code>) and mandatory extension parameters prefixed with <code>req-</code>—any parser that ignores unknown <code>req-*</code> keys violates the specification and can misinterpret a payment's intent.
+      </p>
+
+      <h2>2. Zero-Custody Architecture: Separate Policy From Signing Keys</h2>
+      <p>
+        A security firewall should never increase your blast radius by holding spending keys or viewing keys. Instead, <code>zcash-zip321-guard</code> sits strictly as a read-only deterministic gate between the AI agent and the wallet signer (<code>zingo-cli</code>, hardware wallet, or lightwalletd runner):
+      </p>
+      <figure class="diagram">
+        <svg viewBox="0 0 700 150" width="100%" style="max-width:680px" xmlns="http://www.w3.org/2000/svg">
+          <rect x="10" y="34" width="155" height="62" rx="8" fill="#eef4fa" stroke="#0f4c81" stroke-width="1.5"/>
+          <text x="87" y="60" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#0f4c81">Untrusted ZIP-321</text>
+          <text x="87" y="79" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">Agent / MCP tool input</text>
+
+          <line x1="165" y1="65" x2="210" y2="65" stroke="#0f4c81" stroke-width="1.8"/>
+          <polygon points="210,65 202,60 202,70" fill="#0f4c81"/>
+
+          <rect x="210" y="18" width="255" height="94" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+          <text x="337" y="42" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" font-weight="700" fill="#b45309">zcash-zip321-guard (Zero Keys)</text>
+          <text x="337" y="62" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">1. librustzcash ZIP-321 + ZIP-316 decode</text>
+          <text x="337" y="79" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">2. Shielded-only + req-* + cap + velocity</text>
+          <text x="337" y="96" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">3. SHA-256 PolicyDecision receipt</text>
+
+          <line x1="465" y1="65" x2="510" y2="65" stroke="#047857" stroke-width="1.8"/>
+          <polygon points="510,65 502,60 502,70" fill="#047857"/>
+
+          <rect x="510" y="34" width="180" height="62" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
+          <text x="600" y="60" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#047857">Isolated Signer</text>
+          <text x="600" y="79" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#374151">Signs ONLY on ALLOW</text>
+        </svg>
+        <figcaption>Figure 1: Deterministic zero-custody verification before any key material is touched.</figcaption>
+      </figure>
+
+      <h2>3. Core Policy Invariants &amp; Structured Violation Reporting</h2>
+      <p>
+        Every proposed URI is parsed once into a canonical payment set and evaluated against an explicit policy profile. Rather than failing on the first exception with an opaque string, the evaluator collects every violated rule into a structured, SHA-256-hashed <code>PolicyDecision</code>:
+      </p>
+<pre><code>#[derive(Debug, Clone, Serialize)]
+pub struct PolicyConfig {
+    pub network: NetworkType,            // Mainnet vs Testnet (blocks cross-network!)
+    pub require_shielded_receiver: bool, // Rejects t-addrs &amp; transparent-only UAs
+    pub require_orchard_receiver: bool,  // Enforces typecode 0x03 presence
+    pub max_single_tx_zatoshis: u64,     // Hard per-payment ceiling
+    pub max_rolling_24h_zatoshis: u64,   // SQLite-backed spend velocity cap
+    pub reject_unknown_req_params: bool, // Strict ZIP-321 req-* conformance
+    pub max_memo_bytes: usize,           // Enforces 512-byte Zcash memo limit
+}</code></pre>
+      <p>
+        When decoding a Unified Address via <code>zcash_address::unified::Address::decode</code>, the verifier inspects the decoded receiver enum directly rather than trusting prefixes:
+      </p>
+<pre><code>let has_orchard = ua.items().iter().any(|r| matches!(r, Receiver::Orchard(_)));
+let has_shielded = ua.items().iter().any(|r| {
+    matches!(r, Receiver::Orchard(_) | Receiver::Sapling(_))
+});
+if policy.require_shielded_receiver &amp;&amp; !has_shielded {
+    violations.push(Violation::TransparentOnlyUnifiedAddress);
+}</code></pre>
+
+      <h2>4. Eliminating Cross-Runtime Parser Drift via Differential Parity</h2>
+      <p>
+        AI agent stacks rarely live in a single language: orchestration runs in Python or TypeScript/Node.js while cryptographic consensus libraries live in Rust. Re-implementing Bech32m or ZIP-321 query-string parsing separately in Python or TypeScript is a classic source of subtle parser-differential bugs (for example, percent-decoding edge cases in <code>memo</code> base64url fields or duplicate <code>amount</code> keys).
+      </p>
+      <p>
+        Compiling one pinned Rust core (backed by upstream <code>zcash_address</code> and <code>zip321</code>) into native <strong>PyO3 Python wheels</strong> and <strong><code>wasm-pack</code> TypeScript modules</strong>—then asserting 100% bit-exact JSON verdict parity across Rust, Python, and WASM on a shared adversarial vector suite in CI—guarantees that an agent runtime cannot approve a malformed URI that the consensus parser interprets differently.
+      </p>
+      <div class="callout">
+        <strong>Open-Source Prototype:</strong> The MIT-licensed v0.1 prototype, deterministic test suite, and threat model are public at <a href="https://github.com/Tomsabay/zcash-zip321-guard">github.com/Tomsabay/zcash-zip321-guard</a>.
+      </div>
+    </main>
+
+    <footer>
+      Written by <a href="/">Shaofeng Zhao</a> (<a href="https://github.com/Tomsabay">@Tomsabay</a>) · Contact: <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>
