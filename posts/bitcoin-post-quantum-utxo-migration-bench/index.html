@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Benchmarking Bitcoin Post-Quantum UTXO Migration Backlog Under BIP-141, ML-DSA, SLH-DSA &amp; FN-DSA — Shaofeng Zhao</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Engineering Notes</a>
+        <nav class="nav-links">
+          <a href="/">All Posts</a>
+          <a href="https://github.com/Tomsabay">GitHub</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div><span class="tag">Bitcoin</span><span class="tag">Post-Quantum</span><span class="tag">NIST FIPS 204/205</span><span class="tag">BIP-360</span></div>
+      <h1>Benchmarking Bitcoin Post-Quantum UTXO Migration Backlog Under BIP-141, ML-DSA, SLH-DSA &amp; FN-DSA</h1>
+      <div class="meta">By Shaofeng Zhao · 2026-12-20 · Open-Source Repo: <a href="https://github.com/Tomsabay/btc-pq-migration-bench">github.com/Tomsabay/btc-pq-migration-bench</a></div>
+
+      <p>
+        Discussions around quantum readiness for Bitcoin often stay abstract because signature sizes, witness discounts, and UTXO exposure classes interact non-linearly inside Bitcoin's 4,000,000 weight-unit (WU) block cap. To replace hand-wavy estimates with reproducible numbers, I built <a href="https://github.com/Tomsabay/btc-pq-migration-bench">btc-pq-migration-bench</a>—a zero-dependency MIT-licensed classifier and BIP-141 block-capacity simulator.
+      </p>
+
+      <h2>1. Quantum Exposure Tiers Across Live Bitcoin Output Types</h2>
+      <p>
+        Not all Bitcoin UTXOs face the same quantum timeline. Classifying raw <code>scriptPubKey</code> bytecodes splits the UTXO set into three actionable custodian triage tiers:
+      </p>
+      <table>
+        <thead>
+          <tr><th>Tier</th><th>Script Types</th><th>Exposure Window</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Tier 1 (Immediate)</strong></td><td><code>P2PK</code>, <code>P2TR</code> (Taproot tweaked x-only key), reused <code>P2PKH</code>/<code>P2WPKH</code></td><td>Public key permanently visible on-chain at rest</td></tr>
+          <tr><td><strong>Tier 2 (Spend-Window)</strong></td><td>Unreused <code>P2PKH</code>, <code>P2WPKH</code>, <code>P2SH</code>, <code>P2WSH</code></td><td>Protected by HASH160/SHA256 at rest; exposed in mempool upon spend</td></tr>
+          <tr><td><strong>Tier 3 (PQ-Hardened)</strong></td><td>SegWit v2+ / BIP-360 <code>P2QRH</code> commitments</td><td>Post-quantum signature commitment</td></tr>
+        </tbody>
+      </table>
+
+      <h2>2. Reproducible BIP-141 Migration Backlog Benchmark (10M Exposed UTXOs)</h2>
+      <p>
+        Modeling 10,000,000 exposed UTXOs consolidated via 2-input &rarr; 1-output transactions devoting 50% of every 4M WU block (72 full-block equivalents/day at 20 sat/vB) under the standard 4× SegWit witness discount produces a stark operational gap across NIST post-quantum finalists:
+      </p>
+      <table>
+        <thead>
+          <tr><th>Scheme</th><th>Pubkey + Sig (B)</th><th>vB / tx</th><th>Tx / Block</th><th>Migration Days</th><th>Total Fees (BTC)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>BIP-340 Schnorr (baseline)</td><td>32 + 64</td><td>185</td><td>5,400</td><td>12.9</td><td>185.00</td></tr>
+          <tr><td>FN-DSA-512 (Falcon-512)</td><td>897 + 666</td><td>921</td><td>1,085</td><td>64.0</td><td>921.00</td></tr>
+          <tr><td>ML-DSA-44 (NIST FIPS 204)</td><td>1,312 + 2,420</td><td>2,005</td><td>498</td><td>139.4</td><td>2,005.00</td></tr>
+          <tr><td>ML-DSA-65 (NIST FIPS 204)</td><td>1,952 + 3,309</td><td>2,770</td><td>360</td><td>192.9</td><td>2,770.00</td></tr>
+          <tr><td>SLH-DSA-128s (NIST FIPS 205)</td><td>32 + 7,856</td><td>4,082</td><td>244</td><td>284.6</td><td>4,082.00</td></tr>
+          <tr><td>SLH-DSA-128f (NIST FIPS 205)</td><td>32 + 17,088</td><td>8,698</td><td>114</td><td>609.2</td><td>8,698.00</td></tr>
+        </tbody>
+      </table>
+      <p>
+        Even assuming 50% of global Bitcoin block space is continuously dedicated solely to post-quantum sweeps, migrating 10 million exposed UTXOs takes <strong>4.6 months under ML-DSA-44</strong> and <strong>9.5 to 20 months under SLH-DSA</strong>—demonstrating why custodian Tier-1 consolidation and BIP-360 planning must begin years ahead of cryptographically relevant quantum computers.
+      </p>
+<pre><code>python3 btc_pq_bench.py bench --inputs 2 --outputs 1 --utxos 10000000 --block-share 0.50 --feerate 20</code></pre>
+    </main>
+
+    <footer>
+      Written by <a href="/">Shaofeng Zhao</a> (<a href="https://github.com/Tomsabay">@Tomsabay</a>) · Contact: <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>

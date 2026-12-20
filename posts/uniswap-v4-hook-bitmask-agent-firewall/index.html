@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Decoding Uniswap v4 Lower-14-Bit Hook Permissions and Enforcing Pre-Signing Permit2 Firewalls for AI Agents — Shaofeng Zhao</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Engineering Notes</a>
+        <nav class="nav-links">
+          <a href="/">All Posts</a>
+          <a href="https://github.com/Tomsabay">GitHub</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div><span class="tag">Uniswap v4</span><span class="tag">DeFi Security</span><span class="tag">Permit2</span><span class="tag">AI Agents</span></div>
+      <h1>Decoding Uniswap v4 Lower-14-Bit Hook Permissions and Enforcing Pre-Signing Permit2 Firewalls for AI Agents</h1>
+      <div class="meta">By Shaofeng Zhao · 2026-12-20 · Open-Source Repo: <a href="https://github.com/Tomsabay/uniswap-v4-agent-guard">github.com/Tomsabay/uniswap-v4-agent-guard</a></div>
+
+      <p>
+        Uniswap v4 introduces singleton pool accounting and programmable <strong>hooks</strong> whose execution permissions are encoded directly inside the lowest 14 bits of the hook contract's EVM address. For human power users auditing a known frontend, hooks unlock dynamic fees and custom curves. For autonomous AI agents routing swaps via MCP tools, however, uninspected hook addresses create a dangerous new attack surface: <strong>delta-returning hooks</strong> (<code>BEFORE_SWAP_RETURNS_DELTA</code> and <code>AFTER_SWAP_RETURNS_DELTA</code>) can override swap accounting and silently skim output tokens even when standard router parameters look benign.
+      </p>
+
+      <h2>1. Inspecting Exact <code>Hooks.sol</code> Address Bitmasks Before Signing</h2>
+      <p>
+        Before any isolated signer touches an autonomous swap transaction, a zero-custody policy gate should decode the lower 14 bits of <code>PoolKey.hooks</code> directly:
+      </p>
+<pre><code>V4_HOOK_FLAGS = {
+    "BEFORE_SWAP": 1 &lt;&lt; 7,
+    "AFTER_SWAP": 1 &lt;&lt; 6,
+    "BEFORE_SWAP_RETURNS_DELTA": 1 &lt;&lt; 3,
+    "AFTER_SWAP_RETURNS_DELTA": 1 &lt;&lt; 2,
+    "AFTER_ADD_LIQUIDITY_RETURNS_DELTA": 1 &lt;&lt; 1,
+    "AFTER_REMOVE_LIQUIDITY_RETURNS_DELTA": 1 &lt;&lt; 0,
+}
+
+def decode_v4_hook_flags(hook_address: str) -&gt; list[str]:
+    low14 = int(hook_address[-4:], 16) &amp; 0x3FFF
+    return [name for name, mask in V4_HOOK_FLAGS.items() if (low14 &amp; mask) != 0]</code></pre>
+      <p>
+        For example, inspecting <code>0x1111111111111111111111111111111111110088</code> immediately flags both <code>BEFORE_SWAP</code> (<code>0x80</code>) and <code>BEFORE_SWAP_RETURNS_DELTA</code> (<code>0x08</code>)—allowing the firewall to reject any delta-returning hook by default unless explicitly pinned in an audited allowlist.
+      </p>
+
+      <h2>2. Five Mandatory Pre-Signing Invariants for Autonomous Swaps</h2>
+      <ol>
+        <li><strong>Canonical <code>PoolKey</code> &amp; Fee Caps:</strong> Enforce <code>currency0 &lt; currency1</code>, valid <code>tickSpacing</code>, explicit LP fee ceiling, and block <code>DYNAMIC_FEE_FLAG</code> (<code>0x800000</code>) unless explicitly permitted.</li>
+        <li><strong>Strict Slippage &amp; Deadline Bounds:</strong> Reject zero <code>minAmountOut</code> (instant MEV sandwich risk), cap effective slippage (e.g. &le; 100 bps), and require short swap deadlines (&le; 300 s).</li>
+        <li><strong>Scoped Permit2 Approvals:</strong> Reject infinite or oversized Permit2 allowances (&le; 1.05× swap amount) and bound Permit2 expiration TTL (&le; 1 hour).</li>
+        <li><strong>Recipient Allowlisting:</strong> Block prompt-injected recipient hijacking by pinning swap outputs strictly to the treasury address.</li>
+        <li><strong>SQLite WAL Replay &amp; 24h Velocity Caps:</strong> Record approved proposal IDs and rolling 24-hour USD spend so retry loops cannot drain treasury funds.</li>
+      </ol>
+      <div class="callout">
+        <strong>Open-Source Implementation:</strong> All checks, deterministic SHA-256 audit receipts, and adversarial unit tests are MIT-licensed with green CI at <a href="https://github.com/Tomsabay/uniswap-v4-agent-guard">github.com/Tomsabay/uniswap-v4-agent-guard</a>.
+      </div>
+    </main>
+
+    <footer>
+      Written by <a href="/">Shaofeng Zhao</a> (<a href="https://github.com/Tomsabay">@Tomsabay</a>) · Contact: <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>
