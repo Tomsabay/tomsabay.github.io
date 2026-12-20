@@ -55,9 +55,21 @@
         <li><strong>Concentration &amp; Thin-Pool Alerts:</strong> Live per-UID audits flag <code>SN4 Targon</code> (<code>3</code> active miners, <code>Nakamoto=5</code>, <code>HHI=0.126</code>), <code>SN8 Vanta</code> (<code>Nakamoto=5</code>, <code>HHI=0.150</code>), and <code>SN22 Desearch</code> (<code>6,669 τ</code> pool &rarr; <code>7.36%</code> round-trip slippage on a <code>250 TAO</code> stake/unstake cycle under exact <code>x · y = k</code> conservation).</li>
       </ul>
 
-      <h2>3. Agent-Native Verification via MCP (Zero Keys)</h2>
+      <h2>3. Serverless SN64 vs. Dedicated SN51 GPU Break-Even &amp; Finney SHA-256 Audit Receipts</h2>
       <p>
-        Rather than trapping these diagnostics in a browser dashboard, TaoBench exposes the exact same verified quantitative core through a zero-dependency <strong>JSON-RPC 2.0 MCP server</strong> (<code>taobench-mcp</code>) with 5 live tools (<code>route_inference_sn64</code>, <code>audit_subnet_metagraph</code>, <code>compare_multi_subnet_health</code>, <code>get_gpu_fleet_capacity</code>, <code>verify_finney_rpc_state</code>) plus an interactive in-browser MCP playground—backed by 10 deterministic unit tests, 4 live Mainnet integration tests, and green CI.
+        In <strong>v1.2</strong>, TaoBench adds two institutional procurement primitives directly in the browser (using <code>entrypoint-finney.opentensor.ai</code> CORS-enabled JSON-RPC + Web Crypto <code>SHA-256</code>):
+      </p>
+      <ul>
+        <li><strong>SN64 Serverless vs. SN51 Lium Dedicated Crossover:</strong> At 80M tokens/month, serverless SN64 TEE (<code>$5.32/mo</code>) beats renting a dedicated SN51 RTX 4090 (<code>$248.20/mo</code> at <code>$0.34/hr × 730h</code>) by <code>$242.88/mo</code>, with the mathematical break-even crossover at <strong>3,732.3M tokens/month</strong>.</li>
+        <li><strong>Finney Block-Anchored SHA-256 Receipts &amp; Deployment Exports:</strong> Every routing recommendation is canonicalized (sorted-key JSON) and hashed via Web Crypto <code>SHA-256</code> alongside the live Finney Subtensor block number and block hash (e.g., <code>Block #9,766,713</code>), exportable in one click as a <code>1200×675</code> Executive Audit PNG, Audit JSON, or runnable <code>docker-compose.taobench.yml</code>.</li>
+      </ul>
+      <p>
+        <img src="https://tomsabay.github.io/taobench/assets/shot_01_arbitrage.png" alt="TaoBench v1.2 Live Mainnet SN64 TEE Arbitrage, SN51 Break-Even, and Finney SHA-256 Receipt" style="width:100%;border-radius:8px;border:1px solid rgba(255,255,255,0.12);" />
+      </p>
+
+      <h2>4. Agent-Native Verification via MCP (Zero Keys)</h2>
+      <p>
+        Rather than trapping these diagnostics in a browser dashboard, TaoBench exposes the exact same verified quantitative core through a zero-dependency <strong>JSON-RPC 2.0 MCP server</strong> (<code>taobench-mcp</code>) with 5 live tools (<code>route_inference_sn64</code>, <code>audit_subnet_metagraph</code>, <code>compare_multi_subnet_health</code>, <code>get_gpu_fleet_capacity</code>, <code>verify_finney_rpc_state</code>) plus an interactive in-browser MCP playground—backed by 12 deterministic unit tests, 4 live Mainnet integration tests, and green CI.
       </p>
 
       <p><a href="/">&larr; Back to all engineering notes</a></p>
