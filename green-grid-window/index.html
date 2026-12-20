@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Green Grid Window — Free Offline Carbon-Aware Scheduler for Households &amp; Small Labs</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .tool-box { background:#fff; border:1px solid #d1d5db; border-radius:10px; padding:20px 22px; margin:20px 0; }
+    .row { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; margin-bottom:14px; }
+    label { display:block; font-size:0.86rem; font-weight:700; margin-bottom:4px; }
+    select, input[type="number"] { font-size:0.92rem; padding:8px 10px; border:1.5px solid #9ca3af; border-radius:6px; }
+    .bar-grid { display:grid; grid-template-columns:repeat(24, 1fr); gap:3px; align-items:end; height:140px; padding:12px 6px 4px; background:#f8fafc; border:1px solid #e5e7eb; border-radius:8px; margin:14px 0; }
+    .bar { border-radius:3px 3px 0 0; position:relative; }
+    .best-box { border-left:4px solid #047857; background:#ecfdf5; padding:12px 16px; border-radius:0 8px 8px 0; margin-top:14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Green Grid Window</a>
+        <nav class="nav-links">
+          <a href="/">Engineering Notes</a>
+          <a href="https://github.com/Tomsabay">GitHub (MIT)</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+      <p class="bio">
+        Free, zero-tracking, offline-capable carbon-aware scheduling calculator helping households, student computer labs, and small community makerspaces shift EV charging, laundry, heat-pump preheating, and batch compute jobs into the cleanest low-carbon grid hours of the day.
+      </p>
+    </header>
+
+    <main>
+      <h1>Green Grid Window — Carbon-Aware Shift Calculator</h1>
+      <p>Shifting flexible electricity loads (EV charging, dishwashers, dryers, or GPU/batch runs) by just 4–6 hours from evening fossil-peaker peaks into midday solar or overnight wind windows routinely cuts operational CO₂ emissions by <strong>30%–58%</strong> with zero hardware upgrades.</p>
+
+      <section class="tool-box">
+        <div class="row">
+          <div>
+            <label for="grid-profile">Regional Grid Profile (Typical Diurnal gCO₂/kWh)</label>
+            <select id="grid-profile">
+              <option value="california">Solar-Heavy Grid (e.g., California / Spain / Australia)</option>
+              <option value="north_eu">Wind-Heavy Grid (e.g., UK / Germany / Denmark)</option>
+              <option value="east_asia">Mixed Industrial Grid (e.g., East China / Japan / Korea)</option>
+              <option value="us_midwest">Balanced Wind + Gas Grid (e.g., US Midwest / Texas)</option>
+            </select>
+          </div>
+          <div>
+            <label for="duration-h">Task Duration (hours)</label>
+            <input type="number" id="duration-h" value="3" min="1" max="12" />
+          </div>
+          <div>
+            <label for="power-kw">Load Power (kW)</label>
+            <input type="number" id="power-kw" value="3.5" min="0.2" max="50" step="0.1" />
+          </div>
+        </div>
+        <div id="chart" class="bar-grid" aria-label="24-hour grid carbon intensity profile"></div>
+        <div style="display:flex;justify-content:space-between;font-family:ui-monospace,monospace;font-size:0.76rem;color:#6b7280;">
+          <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+        </div>
+        <div id="result" class="best-box" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer>
+      Open-source (MIT) by <a href="/">Shaofeng Zhao</a> · Runs 100% client-side with zero trackers. Contact: <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>.
+    </footer>
+  </div>
+
+  <script>
+    const PROFILES = {
+      california: [240,235,230,228,235,250,260,210,150,105,82,75,78,86,105,145,215,310,360,375,345,305,270,250],
+      north_eu:   [145,130,120,115,118,132,165,210,235,230,215,205,200,205,215,235,270,295,285,255,220,190,168,152],
+      east_asia:  [430,415,405,400,408,430,470,510,520,490,455,435,440,455,475,505,545,585,595,575,540,500,465,445],
+      us_midwest: [295,280,268,260,265,285,320,355,370,360,340,325,330,345,365,395,430,455,445,415,380,350,325,308]
+    };
+    function fmtHour(h) { return String(h % 24).padStart(2, '0') + ':00'; }
+    function update() {
+      const vals = PROFILES[document.getElementById('grid-profile').value];
+      const dur = Math.max(1, Math.min(12, parseInt(document.getElementById('duration-h').value || '3', 10)));
+      const kw = Math.max(0.1, parseFloat(document.getElementById('power-kw').value || '3.5'));
+      let bestH = 0, bestAvg = 1e9, worstH = 0, worstAvg = -1;
+      for (let h = 0; h < 24; h++) {
+        let s = 0;
+        for (let k = 0; k < dur; k++) s += vals[(h + k) % 24];
+        const avg = s / dur;
+        if (avg < bestAvg) { bestAvg = avg; bestH = h; }
+        if (avg > worstAvg) { worstAvg = avg; worstH = h; }
+      }
+      const bestSet = new Set(Array.from({length: dur}, (_, k) => (bestH + k) % 24));
+      const maxV = Math.max(...vals);
+      document.getElementById('chart').innerHTML = vals.map((v, h) => {
+        const pct = Math.max(8, Math.round((v / maxV) * 100));
+        const col = bestSet.has(h) ? '#059669' : (v > maxV * 0.8 ? '#dc2626' : '#94a3b8');
+        return `<div class="bar" title="${fmtHour(h)}: ${v} gCO2/kWh" style="height:${pct}%;background:${col};"></div>`;
+      }).join('');
+      const kwh = kw * dur;
+      const bestKg = (kwh * bestAvg) / 1000;
+      const worstKg = (kwh * worstAvg) / 1000;
+      const savedKg = worstKg - bestKg;
+      const pctSave = ((savedKg / worstKg) * 100).toFixed(1);
+      const yrSaved = (savedKg * 260).toFixed(0);
+      document.getElementById('result').innerHTML =
+        `<strong>Optimal Clean Window: ${fmtHour(bestH)} – ${fmtHour(bestH + dur)}</strong> (avg ${bestAvg.toFixed(0)} gCO₂/kWh vs. peak ${worstAvg.toFixed(0)} gCO₂/kWh at ${fmtHour(worstH)}).<br>` +
+        `Running a ${kw.toFixed(1)} kW × ${dur}h load (${kwh.toFixed(1)} kWh) in this window cuts CO₂ by <strong>${pctSave}%</strong> (${savedKg.toFixed(2)} kg CO₂ saved/run ≈ <strong>${yrSaved} kg CO₂/year</strong> at 5 runs/week).`;
+    }
+    ['grid-profile','duration-h','power-kw'].forEach(id => document.getElementById(id).addEventListener('input', update));
+    update();
+  </script>
+</body>
+</html>
