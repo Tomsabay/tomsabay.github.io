@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Measuring 98.9% Hardware-TEE Inference Arbitrage, Metagraph Gini &amp; dTAO AMM Slippage Across 10 Live Bittensor Subnets — Shaofeng Zhao</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Engineering Notes</a>
+        <nav class="nav-links">
+          <a href="/">All Posts</a>
+          <a href="https://github.com/Tomsabay">GitHub</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div><span class="tag">Bittensor</span><span class="tag">dTAO AMM</span><span class="tag">TEE Inference</span><span class="tag">MCP</span></div>
+      <h1>Measuring 98.9% Hardware-TEE Inference Arbitrage, Metagraph Gini &amp; dTAO AMM Slippage Across 10 Live Bittensor Subnets</h1>
+      <div class="meta">By Shaofeng Zhao · 2026-12-21 · Live Terminal: <a href="https://tomsabay.github.io/taobench/">tomsabay.github.io/taobench</a> · Open-Source Repo: <a href="https://github.com/Tomsabay/taobench">github.com/Tomsabay/taobench</a></div>
+
+      <p>
+        Decentralized AI networks often publish headline emission figures without answering the two questions production engineering teams and capital allocators actually care about: <em>(1) How much cheaper—and less congested—are live decentralized inference endpoints than centralized APIs right now?</em> and <em>(2) Which subnets combine genuine off-chain commodity delivery with deep, non-concentrated on-chain dTAO liquidity?</em>
+      </p>
+      <p>
+        To measure both empirically without API keys or synthetic mocks, I built <a href="https://tomsabay.github.io/taobench/"><strong>TaoBench</strong></a>—a zero-dependency Node.js CLI, live browser terminal, and JSON-RPC 2.0 Model Context Protocol (MCP) server integrating <strong>10 production Bittensor subnets</strong> (<code>SN64 Chutes</code>, <code>SN51 Lium</code>, <code>SN120 Affine</code>, <code>SN50 Synth</code>, <code>SN13 Data Universe</code>, <code>SN18 Zeus</code>, <code>SN4 Targon</code>, <code>SN8 Vanta</code>, <code>SN19 BlockMachine</code>, <code>SN22 Desearch</code>) plus direct <strong>Finney Mainnet JSON-RPC</strong>.
+      </p>
+
+      <h2>1. Live Hardware-TEE Inference Arbitrage on Subnet 64 (Chutes)</h2>
+      <p>
+        Pulling real-time catalog pricing (<code>api.chutes.ai/chutes/</code>), 5-minute utilization (<code>/chutes/utilization</code>), and live GPU fleet capacity (<code>/nodes/</code>: <strong>3,866+ idle GPUs</strong> across 22 SKUs including 1,836 H200 and 625 B200 nodes) shows dramatic cost gaps for an 80M-token/month coding agent workload (75% input / 25% output) compared against Anthropic Claude 3.7 Sonnet (<code>$480/mo</code>):
+      </p>
+      <ul>
+        <li><code>google/gemma-4-26B-A4B-it-TEE</code> (<code>$0.040 / $0.146</code> per 1M, <code>4.7%</code> 5m util, <code>&gt;1M</code> live invocations): <strong>$5.32/mo</strong> (<code>-98.9%</code>, saving <strong>$5,696/yr</strong>)</li>
+        <li><code>Qwen/Qwen4-35B-A3B-TEE</code> (<code>$0.036 / $0.220</code> per 1M, <code>5.8%</code> 5m util): <strong>$6.56/mo</strong> (<code>-98.6%</code>, saving <strong>$5,681/yr</strong>)</li>
+        <li><code>deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE</code> (<code>$0.550 / $1.400</code> per 1M, <code>0.3%</code> 5m util): <strong>$61.00/mo</strong> (<code>-87.3%</code>, saving <strong>$5,028/yr</strong>)</li>
+      </ul>
+      <p>
+        Because Chutes exposes an OpenAI-compatible <code>https://llm.chutes.ai/v1</code> surface, routing uncrowded TEE models first while keeping a centralized fallback requires under 20 lines of TypeScript.
+      </p>
+
+      <h2>2. On-Chain Metagraph Concentration vs. Off-Chain Commodity Proof</h2>
+      <p>
+        Live Finney Mainnet snapshots (<code>Block #9,766,134</code>, <code>128 peers</code>, <code>142 on-chain subnets</code>, <code>TAO $178.63</code>) immediately reveal structural dispersion across top-emitting subnets:
+      </p>
+      <ul>
+        <li><strong>SN64 Chutes (Grade A · 88.2):</strong> <code>7.12%</code> emission, <code>$28,226/day</code> paid to miners, on-chain <code>Nakamoto=34</code>, <code>HHI=0.019</code>, <code>0.06%</code> 100-TAO buy slippage, and 492 live public models verified off-chain.</li>
+        <li><strong>SN120 Affine (Grade B · 81.4):</strong> <code>5.59%</code> emission, <code>$50,015/day</code> miner payout across 56 paid accounts, <code>200</code> active miners, live HuggingFace benchmark datasets under <code>Affine-Earth</code>.</li>
+        <li><strong>SN50 Synth (Grade B · 71.0):</strong> Ultra-decentralized miner topology (<code>221</code> active miners, <code>Nakamoto=28</code>, <code>HHI=0.018</code>) despite low current emission share (<code>0.13%</code>).</li>
+        <li><strong>Concentration &amp; Thin-Pool Alerts:</strong> Live per-UID audits flag <code>SN4 Targon</code> (<code>3</code> active miners, <code>Nakamoto=5</code>, <code>HHI=0.126</code>), <code>SN8 Vanta</code> (<code>Nakamoto=5</code>, <code>HHI=0.150</code>), and <code>SN22 Desearch</code> (<code>6,669 τ</code> pool &rarr; <code>7.36%</code> round-trip slippage on a <code>250 TAO</code> stake/unstake cycle under exact <code>x · y = k</code> conservation).</li>
+      </ul>
+
+      <h2>3. Agent-Native Verification via MCP (Zero Keys)</h2>
+      <p>
+        Rather than trapping these diagnostics in a browser dashboard, TaoBench exposes the exact same verified quantitative core through a zero-dependency <strong>JSON-RPC 2.0 MCP server</strong> (<code>taobench-mcp</code>) with 5 live tools (<code>route_inference_sn64</code>, <code>audit_subnet_metagraph</code>, <code>compare_multi_subnet_health</code>, <code>get_gpu_fleet_capacity</code>, <code>verify_finney_rpc_state</code>) plus an interactive in-browser MCP playground—backed by 10 deterministic unit tests, 4 live Mainnet integration tests, and green CI.
+      </p>
+
+      <p><a href="/">&larr; Back to all engineering notes</a></p>
+    </main>
+
+    <footer>
+      © 2026 Shaofeng Zhao (<a href="https://github.com/Tomsabay">@Tomsabay</a>) · <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>
