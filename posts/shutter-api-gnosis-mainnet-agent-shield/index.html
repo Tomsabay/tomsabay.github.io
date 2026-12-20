@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Benchmarking Threshold-Encrypted AI Agent Intents on Live Gnosis Mainnet &amp; Chiado (Shutter API Audit) — Shaofeng Zhao</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-head">
+      <div class="brand-row">
+        <a class="site-title" href="/">Shaofeng Zhao · Engineering Notes</a>
+        <nav class="nav-links">
+          <a href="/">All Posts</a>
+          <a href="https://github.com/Tomsabay">GitHub</a>
+          <a href="mailto:hieuhaquoc1@gmail.com">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div><span class="tag">Threshold Crypto</span><span class="tag">Gnosis Mainnet</span><span class="tag">Node.js WASM</span><span class="tag">AI Agent Security</span></div>
+      <h1>Benchmarking Threshold-Encrypted AI Agent Intents on Live Gnosis Mainnet &amp; Chiado (8 Real API/SDK Findings)</h1>
+      <div class="meta">By Shaofeng Zhao · 2026-12-21 · Open-Source Repo: <a href="https://github.com/Tomsabay/shutter-agent-shield">github.com/Tomsabay/shutter-agent-shield</a> · Upstream Issue: <a href="https://github.com/shutter-network/shutter-api/issues/145">shutter-api#145</a></div>
+
+      <p>
+        Threshold encryption lets autonomous AI agents seal MEV-sensitive DeFi swaps, auction bids, or payment-gated x402 deliverables until a future timestamp or on-chain EVM event triggers distributed keyper decryption. To test whether the public <strong>Shutter API</strong> and <code>@shutter-network/shutter-sdk@0.0.2</code> are production-ready for autonomous agent operators, I built a zero-custody pre-encryption policy firewall and ran live end-to-end benchmarks across both <strong>Gnosis Mainnet (<code>eon=1</code>)</strong> and <strong>Chiado (<code>eon=16</code>)</strong>.
+      </p>
+
+      <h2>1. Live Gnosis Mainnet &amp; 5-Run Chiado Measurements</h2>
+      <p>
+        On Gnosis Mainnet (<a href="https://gnosisscan.io/tx/0xdc3106f3630c9c9c406a86a64983911292c70335b00b94d2ee913ef336521007">tx <code>0xdc3106f3...21007</code></a>), a full commit-and-reveal cycle registered in <strong>1,300 ms</strong>, refused pre-reveal key requests with <code>HTTP 400</code>, released the threshold decryption key <strong>3.629 s</strong> after the unlock timestamp, and matched byte-for-byte between local BLS12-381 WASM decryption (36.4 ms) and server <code>/decrypt_commitment</code> (ciphertext overhead: +154 bytes on a 327-byte JSON intent).
+      </p>
+      <p>
+        Across 5 sequential live Chiado runs, median reveal lag was <strong>6.006 s</strong> (min 3.631 s), with one real <strong>20.281 s tail spike</strong> on Run 4/5—proving that time-sensitive autonomous agents must budget at least a 25–30 s reveal settlement buffer rather than assuming single-slot unlock determinism.
+      </p>
+
+      <h2>2. Eight Reproducible Defects Caught Live</h2>
+      <ol>
+        <li><strong>Node.js ESM Crash in <code>@shutter-network/shutter-sdk@0.0.2</code>:</strong> Native ESM imports throw <code>Error: Dynamic require of "fs" is not supported</code> inside <code>dist/blst-PVOSOVMN.mjs</code>; bridging the CJS entrypoint via <code>createRequire(import.meta.url)</code> resolves it cleanly.</li>
+        <li><strong><code>/event/compile_trigger_definition</code> README Schema Mismatch:</strong> Live Go handlers reject the README's integer <code>number</code> and reversed <code>Transfer(indexed from address, ...)</code> syntax; string <code>"number": "1000000"</code> and standard Solidity <code>event Transfer(address indexed from, ...)</code> succeed with HTTP 200 on both Chiado and Mainnet.</li>
+        <li><strong>Malformed Concatenated JSON on HTTP 400:</strong> Multi-error <code>/event/compile_trigger_definition</code> failures return three concatenated JSON roots (<code>[...]{...}{...}</code>) in one HTTP body, throwing <code>SyntaxError</code> in standard <code>res.json()</code> clients.</li>
+        <li><strong><code>/event/get_trigger_expiration_block</code> Parameter Mismatch &amp; Indexing Race:</strong> Live server requires <code>?eon=16&amp;identity=...</code> (not <code>identityPrefix</code>) and returns <code>HTTP 200 {"expiration_block_number": 0}</code> until on-chain confirmation (~5 s later &rarr; <code>24561207</code>).</li>
+        <li><strong>Non-Idempotent Duplicate Registrations:</strong> Re-submitting an identical <code>(identityPrefix, decryptionTimestamp)</code> returns HTTP 200 twice and broadcasts two distinct txs—risking silent quota burn under Mainnet's 5/24h free or 500/24h Standard caps.</li>
+        <li><strong>Inconsistent Envelopes &amp; Missing Rate-Limit Headers:</strong> Pre-reveal checks return <code>400</code> on <code>/time/*</code> vs. <code>404</code> on <code>/event/*</code>, and Mainnet responses omit <code>X-RateLimit-*</code> headers.</li>
+      </ol>
+
+      <div class="callout">
+        <strong>Full Reproducible Code, Raw JSON Evidence &amp; Decision Memo:</strong> MIT-licensed with green CI on Node 20 &amp; 22 at <a href="https://github.com/Tomsabay/shutter-agent-shield">github.com/Tomsabay/shutter-agent-shield</a> (run <code>npm install &amp;&amp; npm test &amp;&amp; npm run demo</code> at $0 with no wallet).
+      </div>
+    </main>
+
+    <footer>
+      Written by <a href="/">Shaofeng Zhao</a> (<a href="https://github.com/Tomsabay">@Tomsabay</a>) · Contact: <a href="mailto:hieuhaquoc1@gmail.com">hieuhaquoc1@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>
